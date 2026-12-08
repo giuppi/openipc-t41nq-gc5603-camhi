@@ -9,8 +9,9 @@ busybox_applets.txt
 platform.sh
 starttlsvr.sh
 
-# Local ready-to-flash MicroSD staging folder (contains binaries, IQ blob, and personal Wi-Fi creds)
+# Local ready-to-flash MicroSD staging folder & separate private backup git repo
 openipc_deploy/sd_card/
+backup_private/
 
 # Compiled binaries, firmware images, and proprietary IQ blobs
 *.bin
