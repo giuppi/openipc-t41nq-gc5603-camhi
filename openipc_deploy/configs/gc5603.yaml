@@ -1,0 +1,13 @@
+# OpenIPC sensor descriptor for GalaxyCore GC5603 on Ingenic T41NQ
+# Installed to /etc/sensor/gc5603.yaml alongside /etc/sensor/gc5603-t41.bin
+# Verified from stock sensor_gc5603_t41.ko + sinfo.ko + vmlinux.bin:
+#   - I2C bus: i2c0 (PA12/PA13), 7-bit address 0x31
+#   - MCLK0: PA15 (27 MHz via cgu_cim)
+#   - Reset GPIO: PA18 (GPIO 18, active-low pulse)
+#   - Power-down GPIO: -1 (not connected)
+sensor:
+  name: gc5603
+  address: 0x31
+  width: 2880
+  height: 1620
+  bus: i2c

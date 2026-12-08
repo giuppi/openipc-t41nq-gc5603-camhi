@@ -1,0 +1,94 @@
+# ==============================================================================
+# Majestic configuration — Ingenic T41NQ + GalaxyCore GC5603 (CamHi / HX board)
+# Every GPIO pin below was confirmed by MIPS32 LE disassembly of stock .ko + app.
+# ==============================================================================
+
+system:
+  webPort: 80                  # OpenIPC Web UI (HTTP)
+  webAdmin: enabled
+  httpsPort: 443
+  logLevel: info
+  buffer: 1024
+
+isp:
+  # Stock ISVP non-Zeratul IQ tuning binary (254,032 bytes, extracted from mtd3)
+  sensorConfig: /etc/sensor/gc5603-t41.bin
+  sensorI2cBus: 0              # i2c0-pa: PA12 (GPIO 12) / PA13 (GPIO 13), addr 0x31
+  sensorResetPin: 18           # PA18 (GPIO 18), active-low pulse (from sinfo.ko)
+  sensorPowerDownPin: -1       # Not wired (pwdn_gpio = -1 in sinfo.ko)
+  antiFlicker: 50              # 50 Hz (matches stock config_encode.ini powerfreq=50)
+  drc: 128
+
+image:
+  mirror: false                # Matches stock config_devtype.ini (mirror=0, flip=0)
+  flip: false
+  rotate: none
+  contrast: 50
+  hue: 50
+  saturation: 50
+  luminance: 50
+
+video0:
+  enabled: true
+  codec: h265                  # Switch to h264 if a legacy NVR requires it
+  size: 2880x1620              # Native GC5603 linear 5MP (2560x1440 also supported)
+  fps: 25                      # Matches gc5603_init_regs_2880_1620_25fps_mipi
+  bitrate: 4096
+  rcMode: vbr
+  gopSize: 2.0
+
+video1:
+  enabled: true
+  codec: h264
+  size: 800x448                # Substream for live preview / mobile clients
+  fps: 15
+  bitrate: 512
+  rcMode: cbr
+  gopSize: 2.0
+
+jpeg:
+  enabled: true
+  qfactor: 50
+  fps: 5
+
+mjpeg:
+  size: 800x448
+  fps: 5
+  bitrate: 1024
+
+osd:
+  enabled: false
+
+audio:
+  enabled: true
+  volume: 65                   # Matches stock config_encode.ini involume=65
+  srate: 48000
+  codec: opus
+  outputEnabled: true
+  outputVolume: 65             # Matches stock config_encode.ini outvolume=65
+  speakerPin: 63               # PB31 (GPIO 63), PA enable (audioout.ko + audio.ko spk_gpio=63)
+  speakerPinInvert: false      # Active-HIGH (audio.ko spk_level=1, audioout.ko val=1 -> HIGH)
+
+rtsp:
+  enabled: true
+  port: 554                    # Main: rtsp://<ip>:554/stream=0 | Sub: /stream=1
+
+nightMode:
+  enabled: true
+  # Dual-coil H-bridge IR-Cut (ircut.ko + HI_IRCut_Switch in ipc_server, 300ms pulse):
+  irCutPin1: 49                # PB17 (GPIO 49): Day / filter IN (HI_IRCut_Switch color)
+  irCutPin2: 50                # PB18 (GPIO 50): Night / filter OUT (HI_IRCut_Switch blackwhite)
+  irCutSingleInvert: false
+  # 850nm IR LED (rled.ko = PC17 / GPIO 81):
+  # Stock config_factory.ini has adctype=0 -> HI_Infra_IOCtl drives PC17 LOW to turn ON
+  # and rled.ko initializes PC17 HIGH (OFF). If your IR board stays inverted, set false.
+  backlightPin: 81             # PC17 (GPIO 81)
+  backlightInvert: true        # Active-LOW under adctype=0
+  # White floodlight LED (wled.ko = PC18 / GPIO 82):
+  whiteLightPin: 82            # PC18 (GPIO 82), active-HIGH (wled.ko init=0, val=1 -> HIGH)
+  whiteLightInvert: false
+  colorToGray: true
+  # Software ISP gain auto day/night (matches stock config_softir.ini default=1);
+  # Hardware photoresistor is wired to SARADC AUX0 (/dev/jz_adc_aux_0 -> adcChannel: 0).
+  lightMonitor: true
+  adcChannel: 0

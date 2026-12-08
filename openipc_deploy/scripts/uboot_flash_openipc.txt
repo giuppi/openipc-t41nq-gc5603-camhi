@@ -1,0 +1,48 @@
+# ==============================================================================
+# U-Boot (isvp_t41#) — Flash OpenIPC T41N (16 MiB SPI NOR FM25Q128A) from MicroSD
+# ==============================================================================
+# SAFETY: NEVER touches mtd0 (0x000000 - 0x040000, 256 KiB U-Boot + env).
+# Prerequisites on FAT32 MicroSD root:
+#   - uImage.t41n           (1,917,569 bytes <= 3,145,728 / 0x300000)
+#   - rootfs.squashfs.t41n  (5,894,144 bytes <= 10,485,760 / 0xA00000)
+#   - gc5603-t41.bin, gc5603.yaml, majestic.yaml, post_install.sh
+#   - (recommended) 8733bu.ko and sensor_gc5603_t41.ko built via wifi_build/
+#
+# Paste ONE command block at a time on the UART console (115200 8N1, password: HI2105CHIP)
+# and verify each command returns without error before proceeding!
+# ==============================================================================
+
+# 1. Verify SPI NOR Flash and MicroSD contents
+sf0 probe
+mmc rescan
+fatls mmc 0:1
+
+# 2. Flash OpenIPC kernel (uImage.t41n) -> 0x040000, partition size 0x300000 (3072 KiB)
+mw.b 0x80600000 0xff 0x300000
+fatload mmc 0:1 0x80600000 uImage.t41n
+sf0 erase 0x40000 0x300000
+sf0 write 0x80600000 0x40000 ${filesize}
+
+# 3. Flash OpenIPC rootfs (rootfs.squashfs.t41n) -> 0x340000, partition size 0xA00000 (10240 KiB)
+mw.b 0x80600000 0xff 0xA00000
+fatload mmc 0:1 0x80600000 rootfs.squashfs.t41n
+sf0 erase 0x340000 0xA00000
+sf0 write 0x80600000 0x340000 ${filesize}
+
+# 4. Erase rootfs_data overlay partition -> 0xD40000, size 0x2C0000 (2816 KiB)
+#    (OpenIPC /init formats this erased region as JFFS2 automatically on first boot)
+sf0 erase 0xD40000 0x2C0000
+
+# 5. Configure OpenIPC bootargs, bootcmd, ethaddr, and sensor, then saveenv
+setenv bootargs console=ttyS1,115200n8 panic=20 root=/dev/mtdblock2 rootfstype=squashfs init=/init mtdparts=sfc0_nor:256k(boot),3072k(kernel),10240k(rootfs),-(rootfs_data) mem=64M@0x0 rmem=64M@0x4000000
+setenv bootcmd sf0 probe\; sf0 read 0x80600000 0x40000 0x300000\; bootm 0x80600000
+setenv ethaddr YOUR_ETH_MAC
+setenv sensor gc5603
+setenv wlandev rtl8733bu-t31-camhipro
+setenv wlanssid YOUR_WIFI_SSID
+setenv wlanpass YOUR_WIFI_PASSWORD
+printenv bootargs bootcmd ethaddr sensor wlandev
+saveenv
+
+# 6. Reboot into OpenIPC
+reset

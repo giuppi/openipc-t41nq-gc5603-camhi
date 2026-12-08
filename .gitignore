@@ -1,0 +1,30 @@
+# Stock SPI NOR flash dumps & extracted vendor files (proprietary + device-specific secrets)
+mtd*.bin
+work/
+ipc_fs/
+passwd.txt
+shadow.txt
+files.txt
+busybox_applets.txt
+platform.sh
+starttlsvr.sh
+
+# Local ready-to-flash MicroSD staging folder (contains binaries, IQ blob, and personal Wi-Fi creds)
+openipc_deploy/sd_card/
+
+# Compiled binaries, firmware images, and proprietary IQ blobs
+*.bin
+*.ko
+*.tgz
+*.tar.gz
+uImage*
+rootfs.squashfs*
+
+# Local overrides and environment files
+.env
+*.local
+*.local.*
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db

@@ -1,0 +1,52 @@
+# ==============================================================================
+# U-Boot (isvp_t41#) — Rollback / Restore Stock Firmware (16 MiB SPI NOR) from MicroSD
+# ==============================================================================
+# SAFETY: NEVER touches mtd0 (0x000000 - 0x040000, 256 KiB U-Boot + env).
+# Prerequisites on FAT32 MicroSD root (copied from backup dump):
+#   - mtd1.bin  (1,441,792 bytes = 0x160000 -> kernel @ 0x040000)
+#   - mtd2.bin  (3,801,088 bytes = 0x3A0000 -> root   @ 0x1a0000)
+#   - mtd3.bin (10,682,368 bytes = 0xA30000 -> ipc    @ 0x540000)
+#   - mtd4.bin    (589,824 bytes = 0x090000 -> appfs  @ 0xf70000)
+#
+# Exact stock bootargs & bootcmd verified from mtd0.bin @ 0x3c000 (CRC32 OK).
+# Paste ONE block at a time on UART (115200 8N1, password: HI2105CHIP).
+# ==============================================================================
+
+# 1. Verify SPI NOR Flash and MicroSD backup files
+sf0 probe
+mmc rescan
+fatls mmc 0:1
+
+# 2. Restore mtd1 (kernel) -> 0x040000, size 0x160000 (1408 KiB)
+fatload mmc 0:1 0x80600000 mtd1.bin
+sf0 erase 0x40000 0x160000
+sf0 write 0x80600000 0x40000 0x160000
+
+# 3. Restore mtd2 (root SquashFS) -> 0x1a0000, size 0x3A0000 (3712 KiB)
+fatload mmc 0:1 0x80600000 mtd2.bin
+sf0 erase 0x1a0000 0x3a0000
+sf0 write 0x80600000 0x1a0000 0x3a0000
+
+# 4. Restore mtd3 (ipc SquashFS) -> 0x540000, size 0xA30000 (10432 KiB)
+fatload mmc 0:1 0x80600000 mtd3.bin
+sf0 erase 0x540000 0xa30000
+sf0 write 0x80600000 0x540000 0xa30000
+
+# 5. Restore mtd4 (appfs JFFS2) -> 0xf70000, size 0x90000 (576 KiB)
+fatload mmc 0:1 0x80600000 mtd4.bin
+sf0 erase 0xf70000 0x90000
+sf0 write 0x80600000 0xf70000 0x90000
+
+# 6. Restore exact stock U-Boot environment (remove OpenIPC-only vars)
+setenv bootargs console=ttyS1,115200n8 mem=90M@0x0 rmem=29M@0x5A00000 nmem=9M@0x7700000 init=/linuxrc rootfstype=squashfs root=/dev/mtdblock2 rw mtdparts=sfc0_nor:256k(boot),1408k(kernel),3712k(root),10432k(ipc),-(appfs) lpj=11968512
+setenv bootcmd sf0 probe\;sf0 read 0x80600000 0x40000 0x160000\; bootm 0x80600000
+setenv ethaddr 00:11:22:56:96:69
+setenv sensor
+setenv wlandev
+setenv wlanssid
+setenv wlanpass
+printenv bootargs bootcmd
+saveenv
+
+# 7. Reboot into stock firmware
+reset
