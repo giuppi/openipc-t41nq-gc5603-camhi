@@ -1,0 +1,42 @@
+# ==============================================================================
+# U-Boot (isvp_t41#) — Flash OpenIPC T41 Split NOR Layout (RECOMMENDED)
+# ==============================================================================
+# SAFETY: NEVER touches mtd0 (0x000000 - 0x03FFFF, 256 KiB U-Boot + env).
+# Advantages over fixed-slot layout:
+#   - ~8.2 MiB JFFS2 overlay (rootfs_data) instead of 2.8 MiB
+#   - Enables native 1-click Web UI / CLI `sysupgrade` without ever touching mtd0
+#
+# Prerequisites on FAT32 MicroSD root:
+#   - firmware.bin.t41  (from official openipc.t41-nor-ultimate-split.tgz)
+#   - 8733bu.ko, sensor_gc5603_t41.ko, wpa_supplicant, wpa_passphrase
+#   - gc5603-t41.bin, gc5603.yaml, majestic.yaml, post_install.sh
+#
+# UART: 115200 8N1, unlock password: HI2105CHIP
+# Paste ONE block at a time and confirm each command completes cleanly.
+# ==============================================================================
+
+# 1. Verify SPI NOR Flash and MicroSD contents
+sf0 probe
+mmc rescan
+fatls mmc 0:1
+
+# 2. Load firmware.bin.t41, erase 0x40000..0x1000000 (0xFC0000 = 16 MiB - 256 KiB), and write
+mw.b 0x80600000 0xff 0x800000
+fatload mmc 0:1 0x80600000 firmware.bin.t41
+sf0 erase 0x40000 0xFC0000
+sf0 write 0x80600000 0x40000 ${filesize}
+
+# 3. Configure Split NOR bootargs (`256k(boot),-(firmware)`), bootcmd, and hardware vars
+#    NOTE: Replace YOUR_ETH_MAC, YOUR_WIFI_SSID, and YOUR_WIFI_PASSWORD before pasting!
+setenv bootargs console=ttyS1,115200n8 panic=20 root=/dev/mtdblock2 rootfstype=squashfs init=/init mtdparts=sfc0_nor:256k(boot),-(firmware) mem=64M@0x0 rmem=64M@0x4000000
+setenv bootcmd sf0 probe\; sf0 read 0x80600000 0x40000 0x300000\; bootm 0x80600000
+setenv ethaddr YOUR_ETH_MAC
+setenv sensor gc5603
+setenv wlandev rtl8733bu-t31-camhipro
+setenv wlanssid YOUR_WIFI_SSID
+setenv wlanpass YOUR_WIFI_PASSWORD
+printenv bootargs bootcmd ethaddr sensor wlandev
+saveenv
+
+# 4. Reboot into OpenIPC Split NOR layout
+reset

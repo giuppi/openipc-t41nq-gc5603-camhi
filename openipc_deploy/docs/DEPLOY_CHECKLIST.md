@@ -6,19 +6,19 @@ This guide walks sequentially through preparing the MicroSD card, flashing OpenI
 
 ## Pre-Flight Notes (Important Upstream Findings)
 
-1. **Kernel Release:** `openipc.t41-nor-ultimate-split.tgz` (`nightly-20261206-c81d41a`), kernel **`Linux-4.4.94-t41`**, vermagic **`4.4.94 SMP preempt mod_unload MIPS32_R2 32BIT`**.
-2. **Binary Size Verification:**
-   - `uImage.t41n`: **`1,917,569` bytes** (`0x1D4281`) — fits inside `3,145,728` B (`0x300000`) with **1.17 MiB headroom**.
-   - `rootfs.squashfs.t41n`: **`5,894,144` bytes** (`0x59F000`) — fits inside `10,485,760` B (`0xA00000`) with **4.38 MiB headroom**.
-3. **Two Required Out-of-Tree `.ko` Modules:**
-   Official OpenIPC T41 releases omit **both** `8733bu.ko` (RTL8731BU Wi-Fi) **and** `sensor_gc5603_t41.ko` (GC5603 driver, omitted upstream because OpenIPC lacked a non-Zeratul IQ file — which we already extracted as `sd_card/gc5603-t41.bin`).
-   - **Step 0 below builds both `.ko` modules cleanly in Docker** and drops them directly into `openipc_deploy/sd_card/`.
-   - Without them, OpenIPC will still boot and give you full SSH/UART access over `eth0`, and you can install the `.ko` files later, but **both `wlan0` and GC5603 video require their respective `4.4.94` `.ko` modules**.
-4. **Stock U-Boot Env Safety:** Because stock U-Boot (`mtd0`) is preserved, its 16 KiB environment resides inside `/dev/mtd0` at offset `0x3c000`. `post_install.sh` automatically configures `/etc/fw_env.config` with the exact `mtd0` eraseblock size from `/proc/mtd` and verifies CRC32 before calling `fw_setenv`.
+1. **Kernel Release:** `openipc.t41-nor-ultimate-split.tgz` (`nightly-20261215-809027d`), kernel **`Linux-4.4.94-t41`**, vermagic **`4.4.94 SMP preempt mod_unload MIPS32_R2 32BIT`**.
+2. **Recommended Flash Layout — Split NOR (`256k(boot),-(firmware)`):**
+   - Uses `firmware.bin.t41` (`7,929,856` B = `0x790000`) directly at `0x40000`, giving **`~8.2 MiB` of JFFS2 overlay (`rootfs_data`)** and enabling **native 1-click Web UI / CLI `sysupgrade`** without ever touching `mtd0`.
+   - *(Alternative fixed-slot layout `uboot_flash_openipc.txt` uses `uImage.t41n` + `rootfs.squashfs.t41n` with `2.8 MiB` overlay, but Web UI `sysupgrade` requires Split NOR.)*
+3. **Required Out-of-Tree `.ko` Modules & WPA Tools:**
+   Official OpenIPC T41 releases omit **`8733bu.ko`** (RTL8731BU Wi-Fi), **`sensor_gc5603_t41.ko`** (GC5603 driver), **`wpa_supplicant`**, **`wpa_passphrase`**, and **`depmod`**.
+   - **Step 0 below builds all 4 artifacts cleanly in Docker** into `openipc_deploy/sd_card/`.
+   - `post_install.sh` installs them into `/overlay`, updates `/lib/modules/$(uname -r)/modules.dep` directly (no `depmod` required), and configures `/etc/fw_env.config` using `/dev/mtdblock0 0x3c000 0x4000`.
+4. **Stock U-Boot Env Safety (`/dev/mtdblock0`):** Linux `4.4.94` reports `FM25Q128A` erase blocks as **32 KiB (`0x8000`)**, while stock U-Boot stores its 16 KiB env at `0x3c000` (not 32 KiB aligned). Using `/dev/mtdblock0 0x3c000 0x4000` lets `fw_printenv` read all U-Boot variables cleanly. `post_install.sh` skips `fw_setenv` for variables already saved in U-Boot so `mtd0` is not written unnecessarily.
 
 ---
 
-## Step 0 — Build `8733bu.ko` and `sensor_gc5603_t41.ko` (Recommended Before Flashing)
+## Step 0 — Build Kernel Modules & `wpa_supplicant` (Recommended Before Flashing)
 
 From `openipc_deploy/wifi_build/`:
 
@@ -26,12 +26,20 @@ From `openipc_deploy/wifi_build/`:
 # PowerShell (Windows with Docker Desktop)
 cd openipc_deploy\wifi_build
 docker build -t openipc-t41-modbuild .
+# 1. Build 8733bu.ko + sensor_gc5603_t41.ko (vermagic: 4.4.94 SMP preempt mod_unload MIPS32_R2 32BIT)
 docker run --rm -v "${PWD}\..\sd_card:/out" openipc-t41-modbuild
+# 2. Build wpa_supplicant (nl80211 + wext, static libnl-tiny) + wpa_passphrase
+docker run --rm --entrypoint /bin/bash `
+  -v "${PWD}\..\sd_card:/out" `
+  -v "${PWD}\build_wpa.sh:/work/build_wpa.sh:ro" `
+  openipc-t41-modbuild /work/build_wpa.sh
 ```
 
-Verify that both modules appear in `openipc_deploy/sd_card/` with vermagic `4.4.94 SMP preempt mod_unload MIPS32_R2 32BIT`:
+Verify that all 4 artifacts appear in `openipc_deploy/sd_card/`:
 - `openipc_deploy/sd_card/8733bu.ko`
 - `openipc_deploy/sd_card/sensor_gc5603_t41.ko`
+- `openipc_deploy/sd_card/wpa_supplicant`
+- `openipc_deploy/sd_card/wpa_passphrase`
 
 ---
 
@@ -39,13 +47,10 @@ Verify that both modules appear in `openipc_deploy/sd_card/` with vermagic `4.4.
 
 1. Format a MicroSD card (<= 32 GiB recommended for U-Boot 2013.07) as **MBR + single FAT32 partition**.
 2. Copy **all files** from `openipc_deploy/sd_card/` to the **root directory** of the MicroSD:
-   - `uImage.t41n` (`1,917,569` B)
-   - `rootfs.squashfs.t41n` (`5,894,144` B)
-   - `gc5603-t41.bin` (`254,032` B)
-   - `gc5603.yaml` (`79` B)
-   - `majestic.yaml` (`1,101` B)
-   - `post_install.sh` (`5,311` B, Unix LF)
-   - `8733bu.ko` and `sensor_gc5603_t41.ko` (generated in Step 0)
+   - `firmware.bin.t41` (for Split NOR — **recommended**) *(or `uImage.t41n` + `rootfs.squashfs.t41n` for fixed-slot)*
+   - `gc5603-t41.bin` (`254,032` B, extracted from your camera's stock `mtd3`)
+   - `gc5603.yaml`, `majestic.yaml`, `post_install.sh` (Unix LF, with your `ETH_MAC` / `WIFI_SSID` / `WIFI_PASS`)
+   - `8733bu.ko`, `sensor_gc5603_t41.ko`, `wpa_supplicant`, `wpa_passphrase` (built in Step 0)
 3. *(Optional parachute)* Also copy your stock backup files `mtd1.bin`, `mtd2.bin`, `mtd3.bin`, `mtd4.bin` to the MicroSD root so rollback is immediately available from U-Boot if ever needed.
 4. Safely eject the MicroSD and insert it into the camera.
 
@@ -53,20 +58,16 @@ Verify that both modules appear in `openipc_deploy/sd_card/` with vermagic `4.4.
 
 ## Step 2 — Flash OpenIPC via U-Boot UART (`isvp_t41#`)
 
-1. Connect UART (`115200 8N1`, 3.3 V TTL) and Ethernet cable (`eth0`) to your LAN.
+1. Connect UART (`115200 8N1`, 3.3 V TTL). Ethernet is **optional** (the entire setup works over UART + MicroSD + Wi-Fi).
 2. Power on the camera, interrupt U-Boot, and unlock the prompt with password **`HI2105CHIP`** to reach `isvp_t41#`.
-3. Follow **`openipc_deploy/scripts/uboot_flash_openipc.txt`** one block at a time:
-   - Verify `sf0 probe` detects the 16 MiB `FM25Q128A` flash and `fatls mmc 0:1` lists `uImage.t41n` and `rootfs.squashfs.t41n`.
-   - Flash `uImage.t41n` to `0x40000` (erase `0x300000`, write `${filesize}`).
-   - Flash `rootfs.squashfs.t41n` to `0x340000` (erase `0xA00000`, write `${filesize}`).
-   - Erase `rootfs_data` at `0xD40000` (`0x2C0000`).
+3. Follow **`openipc_deploy/scripts/uboot_flash_openipc_split.txt`** *(recommended Split NOR layout)* one block at a time:
+   - Verify `sf0 probe` detects the 16 MiB `FM25Q128A` / `FS25Q128F2TFI` flash and `fatls mmc 0:1` lists `firmware.bin.t41`.
+   - Load `firmware.bin.t41`, erase `0x40000` length `0xFC0000` (16 MiB − 256 KiB), and write `${filesize}` at `0x40000`.
    - Double-check that **no command ever touches `0x000000`–`0x03FFFF` (`mtd0`)**.
-   - Set `bootargs`, `bootcmd`, `ethaddr`, `sensor`, `wlandev`, `wlanssid`, `wlanpass`, verify with `printenv`, run `saveenv`, and run `reset`.
+   - Set `bootargs` (`mtdparts=sfc0_nor:256k(boot),-(firmware)`), `bootcmd`, `ethaddr`, `sensor`, `wlandev`, `wlanssid`, `wlanpass`, verify with `printenv`, run `saveenv`, and run `reset`.
 4. Watch the UART boot log:
-   - Confirm `Linux version 4.4.94` boots cleanly.
-   - Confirm `/proc/mtd` shows `mtd0 (boot)`, `mtd1 (kernel)`, `mtd2 (rootfs)`, `mtd3 (rootfs_data)`.
-   - Confirm `/init` formats `rootfs_data` as JFFS2 and pivots into the OpenIPC overlay.
-   - Note the DHCP IP assigned to `eth0` (MAC `YOUR_ETH_MAC`, e.g. from the stock sticker/dmesg).
+   - Confirm `Linux version 4.4.94` boots cleanly and logs `split NOR layout: root on mtdblock...`.
+   - Confirm `/init` formats `rootfs_data` (~8.2 MiB) as JFFS2 and pivots into the OpenIPC overlay.
 
 ---
 
@@ -124,3 +125,73 @@ Because `mtd0` (U-Boot `isvp_t41#`) is untouched:
 1. Ensure `mtd1.bin`, `mtd2.bin`, `mtd3.bin`, `mtd4.bin` are on the FAT32 MicroSD root.
 2. Enter `isvp_t41#` via UART (`HI2105CHIP`).
 3. Execute **`openipc_deploy/scripts/uboot_restore_stock.txt`** block by block (`0x40000`, `0x1a0000`, `0x540000`, `0xf70000` + exact original `bootargs`/`bootcmd` + `saveenv` + `reset`).
+
+---
+
+## Step 6 — Handling a Future Upstream Kernel / `vermagic` Change
+
+With the **Split NOR layout**, routine OpenIPC updates (`sysupgrade` via Web UI or SSH) keep your `/overlay` intact automatically as long as the kernel stays on `4.4.94 SMP preempt mod_unload MIPS32_R2 32BIT` (which is stable across T41 builds).
+
+Follow this procedure if a future OpenIPC release ever changes the kernel version, `vermagic`, or kernel ABI:
+
+### 1. How to recognize a kernel / `vermagic` change
+After an upgrade, if `wlan0` or `GC5603` video fails to come up, connect via **Ethernet SSH** (or **UART** if no Ethernet cable is available) and check:
+
+```sh
+uname -r
+strings /lib/modules/$(uname -r)/ingenic/tx-isp-t41.ko | grep '^vermagic='
+dmesg | grep -iE 'vermagic|disagrees|invalid module|8733bu|gc5603'
+```
+
+Typical signs:
+- `uname -r` changed (e.g., from `4.4.94` to a new version), so `/lib/modules/<new-kver>/` does not contain your old `.ko` modules, **or**
+- `dmesg` logs `version magic '...' should be '...'` or `disagrees about version of symbol`.
+*(Note: `wpa_supplicant` and `wpa_passphrase` are userspace musl ELF binaries and normally do **not** need rebuilding unless OpenIPC switches C library/ABI.)*
+
+### 2. Rebuild `8733bu.ko` and `sensor_gc5603_t41.ko` for the new kernel
+1. Read the new target vermagic reported by `strings /lib/modules/<new-kver>/ingenic/tx-isp-t41.ko | grep '^vermagic='` (or from `openipc.t41-nor-ultimate-split.tgz` extracted locally before upgrading!).
+2. Update `openipc_deploy/wifi_build/build_modules.sh`:
+   - Set `EXPECTED_VERMAGIC` to the exact new vermagic string (without trailing space).
+   - Set `KVER=` inside the `realtek-wlan` `make` call to the new `uname -r`.
+   - If `OpenIPC/firmware` changed `OPENIPC_KERNEL`, `OPENIPC_TOOLCHAIN`, or `t41.generic.config` path, update `KERNEL_URL`, `TOOLCHAIN_URL`, or `KCONFIG_URL` accordingly (check `br-ext-chip-ingenic/configs/t41_ultimate_defconfig` on GitHub).
+3. Rebuild in Docker:
+   ```powershell
+   cd openipc_deploy\wifi_build
+   docker build -t openipc-t41-modbuild .
+   docker run --rm -v "${PWD}\..\sd_card:/out" openipc-t41-modbuild
+   ```
+
+### 3. Deploy the rebuilt `.ko` modules (via SSH or MicroSD + UART)
+Transfer the new `8733bu.ko` and `sensor_gc5603_t41.ko` to the camera (via `scp` over `eth0`, or via FAT32 MicroSD over UART if `wlan0` is down), then run on the camera:
+
+```sh
+KVER="$(uname -r)"
+SRC="/mnt/mmcblk0p1"   # or /tmp if uploaded via scp
+
+mkdir -p "/lib/modules/${KVER}/extra" "/lib/modules/${KVER}/ingenic"
+cp -f "${SRC}/8733bu.ko" "/lib/modules/${KVER}/extra/8733bu.ko"
+cp -f "${SRC}/sensor_gc5603_t41.ko" "/lib/modules/${KVER}/ingenic/sensor_gc5603_t41.ko"
+
+MODDEP="/lib/modules/${KVER}/modules.dep"
+# Start from fresh SquashFS modules.dep (removes stale overlay entries from older builds)
+cp -f "/rom${MODDEP}" "${MODDEP}" 2>/dev/null || true
+grep -qF "extra/8733bu.ko:" "${MODDEP}" || echo "extra/8733bu.ko: kernel/net/wireless/cfg80211.ko" >> "${MODDEP}"
+grep -qF "ingenic/sensor_gc5603_t41.ko:" "${MODDEP}" || echo "ingenic/sensor_gc5603_t41.ko: ingenic/tx-isp-t41.ko" >> "${MODDEP}"
+
+# Clean up old kernel module directory from /overlay if kernel version changed
+for d in /overlay/root/lib/modules/* /overlay/lib/modules/*; do
+    [ -d "$d" ] && [ "$(basename "$d")" != "${KVER}" ] && rm -rf "$d"
+done
+
+sync
+reboot
+```
+
+### 4. Bonus tip: Keeping `/overlay` `modules.dep` clean even on same-kernel upgrades
+If a same-kernel (`4.4.94`) OpenIPC update ever adds new upstream `.ko` modules that are hidden by your `/overlay` copy of `modules.dep`, just run:
+```sh
+cp -f /rom/lib/modules/$(uname -r)/modules.dep /lib/modules/$(uname -r)/modules.dep
+echo "extra/8733bu.ko: kernel/net/wireless/cfg80211.ko" >> /lib/modules/$(uname -r)/modules.dep
+echo "ingenic/sensor_gc5603_t41.ko: ingenic/tx-isp-t41.ko" >> /lib/modules/$(uname -r)/modules.dep
+sync
+```
