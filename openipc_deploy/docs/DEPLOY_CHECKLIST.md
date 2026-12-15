@@ -13,8 +13,8 @@ This guide walks sequentially through preparing the MicroSD card, flashing OpenI
 3. **Required Out-of-Tree `.ko` Modules & WPA Tools:**
    Official OpenIPC T41 releases omit **`8733bu.ko`** (RTL8731BU Wi-Fi), **`sensor_gc5603_t41.ko`** (GC5603 driver), **`wpa_supplicant`**, **`wpa_passphrase`**, and **`depmod`**.
    - **Step 0 below builds all 4 artifacts cleanly in Docker** into `openipc_deploy/sd_card/`.
-   - `post_install.sh` installs them into `/overlay`, updates `/lib/modules/$(uname -r)/modules.dep` directly (no `depmod` required), and configures `/etc/fw_env.config` using `/dev/mtdblock0 0x3c000 0x4000`.
-4. **Stock U-Boot Env Safety (`/dev/mtdblock0`):** Linux `4.4.94` reports `FM25Q128A` erase blocks as **32 KiB (`0x8000`)**, while stock U-Boot stores its 16 KiB env at `0x3c000` (not 32 KiB aligned). Using `/dev/mtdblock0 0x3c000 0x4000` lets `fw_printenv` read all U-Boot variables cleanly. `post_install.sh` skips `fw_setenv` for variables already saved in U-Boot so `mtd0` is not written unnecessarily.
+   - `post_install.sh` installs them into `/overlay`, updates `/lib/modules/$(uname -r)/modules.dep` directly (no `depmod` required), and auto-configures `/etc/fw_env.config` (`/dev/mtdblock1 0xc000 0x4000` on Split NOR, or `/dev/mtdblock0 0x3c000 0x4000` on legacy fixed-slot).
+4. **Stock U-Boot Env Safety (`0x3c000`):** Linux `4.4.94` reports `FM25Q128A` erase blocks as **32 KiB (`0x8000`)**, while stock HiChip U-Boot stores its 16 KiB env at absolute `0x3c000` (not 32 KiB aligned). On Split NOR, the kernel splits `0..0x40000` into `mtd0` (`boot`, `0..0x30000`) + `mtd1` (`env`, `0x30000..0x40000`), so `0x3c000` is `/dev/mtdblock1 0xc000 0x4000` (on legacy fixed-slot, `/dev/mtdblock0 0x3c000 0x4000`). `post_install.sh` auto-detects `/proc/mtd` and skips `fw_setenv` for variables already saved in U-Boot.
 
 ---
 
@@ -81,7 +81,7 @@ Verify that all 4 artifacts appear in `openipc_deploy/sd_card/`:
    sh /mnt/mmcblk0p1/post_install.sh
    ```
 3. Verify the script completes all 7 stages without error:
-   - `[2/7]` `/etc/fw_env.config` points to `/dev/mtd0 0x3c000 0x4000 <erasesize>` and `fw_printenv` passes CRC check.
+   - `[2/7]` `/etc/fw_env.config` points to `/dev/mtdblock1 0xc000 0x4000` (Split NOR) or `/dev/mtdblock0 0x3c000 0x4000` (legacy) and `fw_printenv` passes CRC check.
    - `[3/7]` `fw_setenv` writes `sensor=gc5603`, `ethaddr=<YOUR_ETH_MAC>`, `wlandev=rtl8733bu-t31-camhipro`, `wlanssid=<YOUR_WIFI_SSID>`, `wlanpass=<YOUR_WIFI_PASSWORD>`.
    - `[4/7]` `gc5603-t41.bin` installed to `/etc/sensor/gc5603-t41.bin` and `/etc/sensors/gc5603_t41.bin`, `gc5603.yaml` to `/etc/sensor/gc5603.yaml`, and `majestic.yaml` to `/etc/majestic.yaml`.
    - `[5/7]` `sensor_gc5603_t41.ko` and `8733bu.ko` installed into `/lib/modules/4.4.94/` + `depmod -a`.

@@ -38,11 +38,17 @@ for f in gc5603-t41.bin majestic.yaml; do
     fi
 done
 
-echo "=== [2/7] Configuring /etc/fw_env.config for stock U-Boot (mtdblock0 @ 0x3c000) ==="
-# CRITICAL: Linux 4.4.94 exposes FM25Q128A with 32 KiB erase blocks (0x8000),
-# while stock U-Boot stores its 16 KiB env at 0x3c000 (not 32 KiB aligned).
-# Using /dev/mtdblock0 allows fw_printenv to read 0x3c000 cleanly without error.
-printf '/dev/mtdblock0 0x3c000 0x4000\n' > /etc/fw_env.config
+echo "=== [2/7] Configuring /etc/fw_env.config for stock U-Boot (env @ 0x3c000) ==="
+# CRITICAL: Stock HiChip U-Boot stores its 16 KiB env at absolute 0x3c000..0x40000
+# (not 32 KiB aligned for FM25Q128A).
+# - Split NOR kernel splits 0..0x40000 into mtd0 (boot 0..0x30000) + mtd1 (env 0x30000..0x40000),
+#   so 0x3c000 is at offset 0xc000 inside /dev/mtdblock1.
+# - Legacy fixed-slot kernel exposes 0..0x40000 as mtd0, so 0x3c000 is in /dev/mtdblock0.
+if grep -q '^mtd1: 00010000 .* "env"' /proc/mtd 2>/dev/null; then
+    printf '/dev/mtdblock1 0xc000 0x4000\n' > /etc/fw_env.config
+else
+    printf '/dev/mtdblock0 0x3c000 0x4000\n' > /etc/fw_env.config
+fi
 echo "Wrote /etc/fw_env.config: $(cat /etc/fw_env.config)"
 
 if ! fw_printenv >/tmp/fw_env_check.txt 2>&1 || grep -q "Bad CRC" /tmp/fw_env_check.txt; then
