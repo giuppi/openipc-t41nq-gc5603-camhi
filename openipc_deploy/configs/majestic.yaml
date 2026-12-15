@@ -11,9 +11,10 @@ system:
   buffer: 1024
 
 isp:
-  # Stock ISVP non-Zeratul IQ tuning binary (254,032 bytes, extracted from mtd3)
-  sensorConfig: /etc/sensor/gc5603-t41.bin
+  # Sensor YAML descriptor (libimp automatically loads /etc/sensor/gc5603-t41.bin IQ tuning)
+  sensorConfig: /etc/sensor/gc5603.yaml
   sensorI2cBus: 0              # i2c0-pa: PA12 (GPIO 12) / PA13 (GPIO 13), addr 0x31
+  sensorMclk: 0                # PA15 (MCLK0, 27 MHz)
   sensorResetPin: 18           # PA18 (GPIO 18), active-low pulse (from sinfo.ko)
   sensorPowerDownPin: -1       # Not wired (pwdn_gpio = -1 in sinfo.ko)
   antiFlicker: 50              # 50 Hz (matches stock config_encode.ini powerfreq=50)
